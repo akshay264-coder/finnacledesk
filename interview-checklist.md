@@ -38,11 +38,8 @@ For each question, write two or three sentences in your own words, with one real
 1.
 2.
 3.
-4. When call_gemini() hits an error (like "503 The model is overloaded"), here's what happens:
-First failure → Wait 1 second, try again
-Second failure → Wait 2 seconds, try again
-Third failure → Give up and raise GeminiAPIError
-This is called exponential backoff — the wait time grows between attempts (1s, 2s, 4s max). It gives overloaded services time to recover without hammering them with immediate retries.
+4. When call_gemini() hits an error, then the wait time will exponentially increase, which is known as Exponential Backoff. Initially, it waits for 1 second, then 2 seconds, then it increases exponentially until it raises GeminiAPIError.
+
 5.
 6.
 7. Input Tokens: 44 Output Tokens: 38 Total Tokens: 82 Time: 1.49s
