@@ -1,47 +1,70 @@
-# Code Generation Plan - Module 1
+# Code Generation Plan - Module 2
 
-## File: `gemini_client.py`
+## Implementation Steps
 
-### Step 1: Add retry decorator to call_gemini()
-- [x] Add `@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=4))` decorator above the `@traceable` line
-- [x] This makes the function retry exceptions up to 3 times with exponential backoff: 1s, 2s, 4s waits (per Q1 answer B)
+### Part 1: Parse handbook into rules (build_index.py)
 
-### Step 2: Measure total duration including retries
-- [x] Record start time using `time.time()` at the very beginning of the function
-- [x] This will measure the total time including all retries and waits (per Q4 answer B)
+- [x] **Step 1.1:** Implement `split_into_rules()` function
+  - Use `RULE_ID_PATTERN.finditer(text)` to find all rule headings with their positions
+  - Create a list to store matches with their start positions
+  - For each match, extract rule_id (group 1) and title (group 2)
+  - Calculate text boundaries: from end of current heading to start of next heading (or end of text)
+  - Extract and strip the text for each rule
+  - Build `full_content` as `f"{rule_id} {title}\n\n{text}"`
+  - Return list of dicts with rule_id, title, text, full_content
 
-### Step 3: Create Gemini client and make the call
-- [x] Create client: `client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))`
-- [x] Create config: `config = types.GenerateContentConfig(system_instruction=system_instruction)`
-- [x] Call: `response = client.models.generate_content(model=MODEL_NAME, contents=message_text, config=config)`
-- [x] Let the client raise its own error if the API key is missing (per Q6 answer B — no manual validation)
+### Part 2: Search handbook by similarity (handbook_search.py)
 
-### Step 4: Extract reply text from response
-- [x] Get text from response: `reply_text = getattr(response, "text", "")`
-- [x] Return empty string if Gemini returns no text (per Q3 answer B — don't raise error)
+- [x] **Step 2.1:** Implement `search()` function
+  - Call `embed_question(question)` to get the question vector
+  - Call `open_collection()` to get the Chroma collection
+  - Query the collection: `collection.query(query_embeddings=[vector], n_results=TOP_K)`
+  - Extract results from nested structure: `ids[0]`, `distances[0]`, `metadatas[0]`
+  - Build passage dicts: for each result, create dict with rule_id, title, text, source from metadata
+  - Calculate score: `max(0, min(1, 1 - distance))` for each passage
+  - Return list of passage dicts
 
-### Step 5: Extract token counts from response
-- [x] Get usage metadata: `usage = response.usage_metadata`
-- [x] Extract counts: `prompt_token_count`, `candidates_token_count`, `total_token_count`
-- [x] Map to expected field names: `input_tokens`, `output_tokens`, `total_tokens` (per Q5 answer B)
+### Part 3: Filter citations to real rule IDs (handbook_search.py)
 
-### Step 6: Calculate duration
-- [x] Record end time: `end_time = time.time()`
-- [x] Calculate duration: `duration = end_time - start_time`
+- [x] **Step 3.1:** Implement `found_rule_ids()` function
+  - Build set of rule IDs from passages: `{p["rule_id"] for p in passages}`
+  - Use `RULE_ID.findall(reply)` to extract all rule IDs from reply
+  - Filter IDs: keep only those in the found set
+  - Remove duplicates while preserving order (use dict.fromkeys() or manual tracking)
+  - Return filtered list
 
-### Step 7: Return the result dict
-- [x] Return dict with three keys:
-  - `reply`: the extracted text
-  - `usage_metadata`: dict with `input_tokens`, `output_tokens`, `total_tokens`
-  - `duration`: the calculated duration in seconds
+### Part 4: Testing and Verification
 
-### Step 8: Handle retry exhaustion
-- [x] The retry decorator will automatically retry exceptions
-- [x] After 3 failed attempts, tenacity raises the last exception
-- [x] Wrap the entire function logic in try-except to catch this and raise `GeminiAPIError` with a descriptive message
+- [x] **Step 4.1:** Run module tests
+  - Execute `uv run pytest tests/test_module2.py`
+  - Verify all tests pass (live test skipped)
+  - Quote the test summary line
 
-### Step 9: Verification checks before marking complete
-- [x] The `@traceable` decorator line remains unchanged
-- [x] The function signature and docstring are unchanged
-- [x] No logging or printing of the API key
-- [x] All imports already exist at the top of the file (tenacity, genai, types, time, os)
+- [x] **Step 4.2:** Build the index
+  - Execute `uv run build_index.py`
+  - Verify it ends with "Rules indexed: 12"
+  - Quote the final output line
+
+- [x] **Step 4.3:** Test meal question
+  - Execute `uv run ask.py "What is my meal limit?" --as E012`
+  - Verify FIN-001 appears in citations
+  - Quote the citations section
+
+- [x] **Step 4.4:** Test made-up rule
+  - Execute `uv run ask.py "What does rule FIN-099 say?" --as E012`
+  - Verify FIN-099 does not appear in citations
+  - Quote the citations section (or note if empty/absent)
+
+- [x] **Step 4.5:** Run full system check
+  - Execute `uv run check.py`
+  - Verify all lines pass
+  - Quote the full output
+
+## Expected Outcomes
+
+After completing all steps:
+- 12 rules are correctly parsed from the handbook
+- Search returns the most relevant passages with scores between 0 and 1
+- Only rule IDs found by the search appear as citations
+- All tests pass
+- The system correctly handles both real and made-up rule IDs

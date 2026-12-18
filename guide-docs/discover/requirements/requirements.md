@@ -1,46 +1,94 @@
-# Requirements - Module 1: The Gemini Call
+# Requirements - Module 2: RAG over the Finance Handbook
 
 ## Goal
-Fill the body of `call_gemini(message_text, system_instruction)` in `gemini_client.py` so that FinnacleDesk can send employee messages to Gemini and return reliable answers with accurate token counts for cost tracking.
+Add retrieval-augmented generation (RAG) to FinnacleDesk so it answers Finance questions using the company handbook instead of Gemini's general knowledge. The desk must show only verified sources: rule IDs that the search actually found, never made-up IDs like FIN-099.
 
 ## Functional Requirements
 
-### FR1: Call Gemini with message and system instruction
-`call_gemini()` must use the Google Generative AI client to send the user's message text and the system instruction to the `gemini-3.5-flash-lite` model. The client is created with `genai.Client(api_key=os.getenv("GEMINI_API_KEY"))`, and the call uses `client.models.generate_content()` with `model=MODEL_NAME`, `contents=message_text`, and `config=types.GenerateContentConfig(system_instruction=system_instruction)`.
+### R1: Parse handbook into rule passages
+**What:** `split_into_rules(text)` splits the cleaned handbook text into exactly 12 passages, one per rule, in the order they appear in the handbook.
 
-**Test:** Test `test_it_sends_the_question_and_the_instruction` verifies the model name, message text, and system instruction are passed correctly.
+**Detail:** Each passage is a dict with four fields:
+- `rule_id`: the rule identifier extracted from the heading (e.g., "FIN-001")
+- `title`: the rule name from the heading (e.g., "Meals")
+- `text`: the rule's content starting after its heading and ending at the next heading (or end of document), with leading and trailing whitespace trimmed
+- `full_content`: the text that will be embedded, formatted as `"{rule_id} {title}\n\n{text}"`
 
-### FR2: Return answer text with real token counts
-The function must return a dict with three keys:
-- `reply`: the answer text from Gemini (or empty string `""` if Gemini returns no text)
-- `usage_metadata`: a dict with `input_tokens`, `output_tokens`, and `total_tokens`, read from the response's `usage_metadata` fields (`prompt_token_count`, `candidates_token_count`, `total_token_count`)
-- `duration`: the total seconds the call took, including any retries and waits (measured as a float or int)
+The function uses the given `RULE_ID_PATTERN` regex to find headings like `### **FIN-001 Meals**`, where group 1 is the rule ID and group 2 is the title.
 
-The token counts must come from Gemini's response metadata; they must never be estimated or invented, because LangSmith uses them to calculate cost.
+**Tested by:** Test confirms 12 rules are returned, all have unique valid rule IDs matching the pattern `[A-Z]+-\d{3}`, and FIN-001's text contains "2,500" but not "FIN-003".
 
-**Test:** `test_it_returns_the_answer` checks the reply text; `test_it_returns_the_real_token_counts` verifies the token counts match the response metadata; `test_it_reports_how_long_the_call_took` checks duration is a number >= 0.
+---
 
-### FR3: Retry on failure with exponential backoff
-If the Gemini call fails (network error, 5xx server error), the function must retry automatically. It tries at most 3 times in total, waiting between attempts with exponential backoff: 1 second after the first failure, 2 seconds after the second, up to 4 seconds maximum. After 3 failed attempts, it raises `GeminiAPIError` with a short message describing the problem.
+### R2: Search handbook by semantic similarity
+**What:** `search(question)` returns the TOP_K (5) handbook passages most similar to the question, ordered best match first.
 
-**Test:** `test_a_failure_is_retried` checks that one failure is retried and the second attempt succeeds; `test_it_gives_up_after_three_attempts` verifies exactly 3 attempts are made before raising `GeminiAPIError`.
+**Detail:** The function:
+1. Converts the question to a vector using the given `embed_question()` helper (Gemini embeddings with task type RETRIEVAL_QUERY)
+2. Opens the Chroma collection using the given `open_collection()` helper
+3. Queries the collection with the question vector to get the closest passages by cosine similarity
+4. Returns up to 5 passages, each as a dict with: `rule_id`, `title`, `text`, `source` (from Chroma metadata), and `score`
+5. The score is 1 minus the cosine distance Chroma returns, clamped to stay between 0 and 1 (using `max(0, min(1, 1 - distance))`)
+6. Passages are sorted best-first (highest score first)
+
+**Tested by:** Test confirms the closest rule comes first, all scores are between 0 and 1, passages are sorted by descending score, and each passage has all required fields.
+
+---
+
+### R3: Filter citations to real rule IDs only
+**What:** `found_rule_ids(reply, passages)` returns the rule IDs that appear in Gemini's reply AND were found by the search, in the order the reply first mentions them.
+
+**Detail:** The function:
+1. Extracts all rule IDs from the reply using the given `RULE_ID` regex pattern (`\b[A-Z]+-\d{3}\b`)
+2. Builds a set of rule IDs that the search actually found (from the `passages` list)
+3. Keeps only reply IDs that are in the found set
+4. Returns them in the order they first appear in the reply (left to right)
+5. Each ID appears at most once in the result, even if mentioned multiple times in the reply
+
+This is plain Python with regex and set operations—no AI call.
+
+**Tested by:** Test confirms that when the reply mentions "FIN-099 and FIN-001" but passages contain only FIN-001, the result is `["FIN-001"]`. The made-up FIN-099 is filtered out.
+
+---
 
 ## Guardrails
 
-### G1: API key security
-The API key is read from the environment variable `GEMINI_API_KEY` only, and must never be printed to logs, written to any file, or included in error messages. The code uses `os.getenv("GEMINI_API_KEY")` and passes it directly to the client; it does not validate or handle the key itself.
+### G1: No invented sources
+**Risk:** Gemini might cite rule IDs that don't exist or weren't in the search results (hallucinated sources).
 
-**Enforcement:** No logging or string formatting of the key. The final key check at Finish stage scans staged files to ensure no key was accidentally committed.
+**Enforcement:** `found_rule_ids()` acts as a filter: `handler.py` calls it to build the citations list, keeping only IDs that appear in both the reply AND the passages the search returned. A made-up ID like FIN-099 never reaches the user as a citation.
 
-### G2: Preserve tracing metadata
-The `@traceable` decorator line above `call_gemini()` must remain unchanged. It tells LangSmith to record each call as an AI step with model name, token counts, and cost. The returned `usage_metadata` dict provides the counts that LangSmith reads.
+**Tested by:** Test mocks the handler to return a reply mentioning FIN-099, confirms it's absent from the citations list.
 
-**Enforcement:** Code review during Code Generation Plan checks the decorator is untouched. The tests confirm token counts are present in the return value.
+---
 
-### G3: Use specified library versions
-The versions in `pyproject.toml` must be used as given: `google-genai`, `tenacity`, `langsmith`, and others. These versions are tested and known to work together.
+### G2: Text boundaries preserved
+**Risk:** A rule's text could accidentally include the next rule's content, making citations wrong.
 
-**Enforcement:** No changes to `pyproject.toml` dependencies. If a version seems wrong, check the package index (PyPI) rather than relying on memory.
+**Enforcement:** `split_into_rules()` stops each rule's text at the start of the next heading (detected by `RULE_ID_PATTERN`), or at the end of the document. The text is trimmed to remove extra whitespace but includes everything between the two boundaries.
 
-## Summary
-This module implements the one missing piece of FinnacleDesk: the function that actually talks to Gemini. When complete, employees will get reliable answers with accurate token usage shown in the chat page, and the desk will gracefully handle temporary Gemini outages.
+**Tested by:** Test confirms FIN-001's text does not contain "FIN-003" (the next rule).
+
+---
+
+### G3: Score range validity
+**Risk:** Floating-point errors in cosine distance calculations could produce scores outside [0, 1].
+
+**Enforcement:** After computing `score = 1 - distance`, apply clamping: `max(0, min(1, score))` to guarantee scores stay in [0, 1].
+
+**Tested by:** Test confirms all returned scores satisfy `0.0 <= score <= 1.0`.
+
+---
+
+## Testing Summary
+
+| Requirement | Test |
+|-------------|------|
+| R1: Parse handbook | `test_the_handbook_splits_into_its_12_rules()`, `test_each_rule_has_its_id_title_and_text()` |
+| R2: Search by similarity | `test_the_closest_rule_comes_first()`, `test_passages_are_best_first_with_all_their_fields()` |
+| R3: Filter citations | `test_only_rule_ids_the_search_found_are_kept()`, `test_a_made_up_rule_is_never_shown_as_a_source()` |
+| G1: No invented sources | `test_a_made_up_rule_is_never_shown_as_a_source()` |
+| G2: Text boundaries | `test_each_rule_has_its_id_title_and_text()` (checks "FIN-003" not in FIN-001) |
+| G3: Score validity | `test_passages_are_best_first_with_all_their_fields()` (checks `0.0 <= s <= 1.0`) |
+
+All tests are in the locked `tests/test_module2.py` file. The live test (requires index and API key) verifies FIN-001 appears in the top 3 results for "What is my meal limit?"
