@@ -41,5 +41,5 @@ For each question, write two or three sentences in your own words, with one real
 4.
 5.
 6.
-7.
+7. Input Tokens: 44 Output Tokens: 38 Total Tokens: 82 
 8.
