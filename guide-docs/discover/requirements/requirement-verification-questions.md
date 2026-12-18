@@ -1,83 +1,83 @@
-# Requirements Verification Questions - Module 1
+# Requirement Verification Questions - Module 2
 
-## Question 1: Retry behavior on failures
-When Gemini returns an error (like "503 The model is overloaded"), how should we retry?
+## Question 1: Rule text boundaries
+When extracting rule text, should a rule's text include the rule's own heading (e.g., "### FIN-001 Meals")?
 
-**A.** Retry immediately 3 times, no waiting between attempts  
-**B.** Retry with exponential backoff: wait 1s, then 2s, then 4s (recommended)  
-**C.** Retry with fixed 2-second waits between attempts  
-**D.** Other (please describe)
+**Options:**
+- A. Yes, include the heading in the text field
+- B. No, text starts after the heading (recommended)
+- C. Include it in full_content but not in text
+- D. Other (please describe)
 
-**Recommended: B** — Exponential backoff is standard practice; it gives overloaded services time to recover without hammering them.
+**Recommendation:** B. The heading information is already captured in `rule_id` and `title` fields. The `text` field should contain only the paragraph content that follows the heading, stopping at the next heading. The `full_content` field combines the ID, title and text for embedding.
+
+**Reason:** This matches how the test expects `full_content` to be formatted: "FIN-001 Meals\n\n{text}" (ID, space, title, two newlines, then text).
+
+[Answer]: B 
+
+---
+
+## Question 2: Score edge cases
+When converting Chroma's cosine distance to a score (1 - distance), how should we handle edge cases where the calculation might produce values outside [0, 1]?
+
+**Options:**
+- A. Trust Chroma always returns valid distances; no clamping needed (recommended)
+- B. Clamp to [0, 1] using max(0, min(1, score))
+- C. Raise an error if outside bounds
+- D. Other (please describe)
+
+**Recommendation:** B. Apply clamping to ensure the score stays within [0, 1]. Cosine distance should theoretically be in [0, 2], making (1 - distance) produce values in [-1, 1], but floating-point arithmetic can produce tiny errors. Clamping is defensive and matches the requirement "kept between 0 and 1".
+
+**Reason:** The module rules explicitly state "score from 0 to 1", and "kept between 0 and 1". This suggests defensive bounds checking.
 
 [Answer]: B
 
 ---
 
-## Question 2: What counts as a "failure" that should be retried?
-Which errors should trigger a retry?
+## Question 3: Rule ID extraction order
+When finding rule IDs in the reply, should we preserve the order they appear in the reply or return them in some other order?
 
-**A.** Any exception from the Gemini client  
-**B.** Only network errors and 5xx server errors (recommended)  
-**C.** Network errors, 5xx errors, and rate limit errors (429)  
-**D.** Other (please describe)
+**Options:**
+- A. Order as first mentioned in the reply (recommended)
+- B. Order from the passages (by relevance score)
+- C. Alphabetical order
+- D. Other (please describe)
 
-**Recommended: B** — 5xx errors (like 503) are temporary; retrying makes sense. 4xx errors (like invalid API key) won't fix themselves, so we shouldn't retry those.
+**Recommendation:** A. The docstring says "in the order the reply first names them", which clearly means the order they appear in the reply text, reading left to right.
 
-[Answer]: B
+**Reason:** This is explicitly stated in the task description and the function's docstring.
 
----
-
-## Question 3: Empty response handling
-If Gemini returns a response but with no text (empty string), what should happen?
-
-**A.** Raise GeminiAPIError  
-**B.** Return empty string as the reply (recommended)  
-**C.** Return a default message like "No response available"  
-**D.** Other (please describe)
-
-**Recommended: B** — The call succeeded; return what we got. The handler can decide how to present it.
-
-[Answer]: B
+[Answer]: A
 
 ---
 
-## Question 4: Duration measurement
-What should the "duration" field measure?
+## Question 4: Multiple mentions of same ID
+If a reply mentions the same rule ID multiple times (e.g., "Per FIN-001, meals are covered (FIN-001)"), should we include it once or multiple times in the result?
 
-**A.** Only the time of the successful call  
-**B.** Total time including all retries and waits (recommended)  
-**C.** Average time per attempt  
-**D.** Other (please describe)
+**Options:**
+- A. Include each ID only once (recommended)
+- B. Include it each time it appears
+- C. Count mentions but return unique IDs
+- D. Other (please describe)
 
-**Recommended: B** — This shows the user's actual wait time, including any retry delays.
+**Recommendation:** A. Return each rule ID at most once, in the order it was first mentioned. The function returns a list of rule IDs for citation purposes, and citing the same rule multiple times would be redundant.
 
-[Answer]: B
+**Reason:** The test example shows `["FIN-001"]` as the result even though FIN-001 appears twice in the reply, confirming unique IDs only.
 
----
-
-## Question 5: Token count field names
-The Gemini response has `prompt_token_count`, `candidates_token_count`, `total_token_count`. What should we call them in our returned dict?
-
-**A.** Keep the same names (`prompt_token_count`, etc.)  
-**B.** Use `input_tokens`, `output_tokens`, `total_tokens` (recommended)  
-**C.** Use `in`, `out`, `total`  
-**D.** Other (please describe)
-
-**Recommended: B** — The tests and handler already expect these names.
-
-[Answer]: B
+[Answer]: A
 
 ---
 
-## Question 6: API key validation
-Should `call_gemini()` check that the API key exists before calling Gemini?
+## Assumptions
 
-**A.** Yes, raise GeminiAPIError immediately if missing  
-**B.** No, let the Gemini client raise its own error (recommended)  
-**C.** Check and log a warning but proceed anyway  
-**D.** Other (please describe)
+1. **Rule heading format:** All rule headings in the handbook follow the pattern `### **{RULE_ID} {TITLE}**` as captured by the given `RULE_ID_PATTERN`.
 
-**Recommended: B** — The client's error message will be clearer than ours, and we avoid duplicate checking.
+2. **Text encoding:** The handbook text uses UTF-8 encoding, with Indian Rupee symbols (₹) and standard English punctuation.
 
-[Answer]: B
+3. **Empty rules:** There are no rules with empty text content (every rule has at least one paragraph between its heading and the next heading or end of document).
+
+4. **Chroma query results:** The `collection.query()` method returns a dict with keys `ids`, `distances`, `metadatas`, and `documents`, each containing a list (one per query), with each list containing results in best-first order.
+
+5. **Case sensitivity:** Rule IDs are case-sensitive (FIN-001 is different from fin-001), and the regex `\b[A-Z]+-\d{3}\b` will match only uppercase IDs.
+
+6. **TOP_K limit:** If the collection has fewer than TOP_K (5) rules, `search()` should return all available rules, not raise an error.

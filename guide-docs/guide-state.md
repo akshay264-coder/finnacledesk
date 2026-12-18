@@ -1,4 +1,4 @@
-# G.U.I.D.E. State - Module 1
+# G.U.I.D.E. State - Module 2
 
 ## Current Stage
 Finish (Deploy phase) - preparing commit
@@ -11,4 +11,4 @@ Finish (Deploy phase) - preparing commit
 - Code and Test Run (approved)
 
 ## Next Steps
-Run key check on staged files, show staged files list, then commit when student provides message.
+Stage files, run key check, show staged files list, then commit with message "Module 2: answers from the handbook".
