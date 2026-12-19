@@ -36,11 +36,14 @@ Some answers come from what **you** built, and some from the full FinnacleDesk y
 For each question, write two or three sentences in your own words, with one real number or file name from your build.
 
 1.
-2.
-3.
-4. When call_gemini() hits an error, then the wait time will exponentially increase, which is known as Exponential Backoff. Initially, it waits for 1 second, then 2 seconds, then it increases exponentially until it raises GeminiAPIError.
-
+2.Verify the AI's answer by cross-checking reliable sources, independently checking calculations, testing code, and validating evidence. Never trust an answer solely because AI sounds confident.
+3. The Agent is not allowed to share confidential data , perform restricted actions , access unauthorized data etc . It is enforced through a backend authorization tool that checks the user's permissions before retrieving data or executing an action.The LLM generates responses, but the backend controls what the agent is allowed to access and do.
+4.
 5.
-6.
-7. Input Tokens: 44 Output Tokens: 38 Total Tokens: 82 Time: 1.49s
+6.The system uses vector embeddings, cosine similarity, and rule-based filtering.
+- Vector embeddings: Convert documents into numerical vectors.
+- Cosine similarity: Finds the closest passages to the user's query.
+- Rule-based filtering: found_rule_ids() checks identified rule IDs and excludes irrelevant rules such as FIN-099.
+- Why: This combination improves retrieval relevance, reduces irrelevant context, and makes answers more reliable.
+7. 
 8.
