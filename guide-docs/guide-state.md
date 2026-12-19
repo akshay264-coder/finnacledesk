@@ -1,0 +1,13 @@
+# G.U.I.D.E. State: Module 3b
+
+**Current stage:** Finish (Deploy)
+
+## Stages completed
+- Start
+- Requirements (Discover)
+- Execution plan (Discover)
+- Code generation plan (Build)
+- Code and test run (Build)
+
+## Next stage
+- Module complete (awaiting commit)
