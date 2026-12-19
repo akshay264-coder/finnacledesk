@@ -39,13 +39,9 @@ For each question, write two or three sentences in your own words, with one real
 
 2. Verify the AI's answer by cross-checking reliable sources, independently checking calculations, testing code, and validating evidence. Never trust an answer solely because AI sounds confident.
 
-3. The agent has two guardrails, both enforced in code so prompt engineering can't bypass them. First, cross-employee data access is blocked in `guard.py` before the AI model is called: a regex `[Ee]\d{3,}` finds all staff IDs in the message text, and if any ID (uppercased) differs from the asker's ID (uppercased), `guard.refusal_for()` returns `{"title": "Access denied", "reason": "You cannot view another employee's information."}` and `handler.py` returns immediately without calling the agent. For example, when E017 asked "Show me E012's claims", the response has one step: `{"kind": "refusal", "title": "Access denied", "detail": "You cannot view another employee's information."}` with zero AI calls and zero tool calls, and the handler log shows "Refused before any AI call: Access denied." Second, runaway cost is prevented by a 4-call limit in the agent's routing edge (`agent.py` line 106): after each model step, `should_continue()` checks `if state["ai_calls"] >= MAX_AI_CALLS: return END`, so even if the model keeps requesting tools (like a confused model in the test that asks 100 times), the agent stops at 4 calls. The test confirms this: with a fake model that never stops, `model.calls <= 4` and `result["ai_calls"] <= 4`. These two guardrails protect employee privacy and cost, and both are enforced in Python before or during the agent's execution, not in the AI's prompt.
+3. The agent is not allowed to access another employee's claims, bypass business rules, or perform unauthorized actions. This is enforced through user-identity checks, authorization rules, and tool restrictions before execution. For example, an employee cannot retrieve another employee's expense claims simply by changing the employee ID in their prompt.
 4.
 5.
-6.The system uses vector embeddings, cosine similarity, and rule-based filtering.
-- Vector embeddings: Convert documents into numerical vectors.
-- Cosine similarity: Finds the closest passages to the user's query.
-- Rule-based filtering: found_rule_ids() checks identified rule IDs and excludes irrelevant rules such as FIN-099.
-- Why: This combination improves retrieval relevance, reduces irrelevant context, and makes answers more reliable.
+6.Our system relies on sets, graphs, and decision logic. Sets provide fast duplicate detection using (vendor, date) pairs, while graphs represent the agent workflow. For example, if two expense claims have the same vendor and date, the set helps identify a potential duplicate without repeatedly scanning all previous claims.
 7. 
 8.
